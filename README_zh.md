@@ -27,6 +27,18 @@
 
 ---
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/01_home_members.jpg" width="19%" alt="家庭档案首页" />
+  <img src="docs/screenshots/02_timeline.jpg" width="19%" alt="病历时间轴" />
+  <img src="docs/screenshots/03_lab_indicators.jpg" width="19%" alt="检验指标总览" />
+  <img src="docs/screenshots/04_child_growth.jpg" width="19%" alt="儿保生长曲线" />
+  <img src="docs/screenshots/05_settings.jpg" width="19%" alt="加密备份与设置" />
+</p>
+
+---
+
 ## 核心亮点
 
 - **纯本地存储 & AES-256-GCM 加密备份**：无账号、不上传任何开发者服务器；支持一键将全部病历、图片与 PDF 打包为单个加密 `.medbak` 文件。**无需预设或固定密码**，导出时自定义任意 ≥4 位密码，导入该备份文件时输入同一密码即可解密（部分手机系统自动追加 `.bin` 后缀不影响正常导入）。

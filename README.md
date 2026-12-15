@@ -27,6 +27,18 @@ Medical records, annual checkup PDFs, and lab histories are among the most priva
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/01_home_members.jpg" width="19%" alt="Family Profiles" />
+  <img src="docs/screenshots/02_timeline.jpg" width="19%" alt="Medical Timeline" />
+  <img src="docs/screenshots/03_lab_indicators.jpg" width="19%" alt="Lab Indicators Overview" />
+  <img src="docs/screenshots/04_child_growth.jpg" width="19%" alt="Growth Curve" />
+  <img src="docs/screenshots/05_settings.jpg" width="19%" alt="Encrypted Backup & Settings" />
+</p>
+
+---
+
 ## Core Features
 
 - **100% Local-First & AES-256-GCM Backups**: All records, photos, and PDFs stay on your device. Export everything into a single encrypted `.medbak` archive—**no fixed or pre-set password required**; simply enter any custom password (4+ characters) on export and use the same password to decrypt on import (if Android appends `.bin` to the filename, it still imports normally).
