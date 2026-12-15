@@ -1,0 +1,25 @@
+# Gradle & Android build artifacts
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local IDE & SDK configuration
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Release signing secrets (NEVER commit to public repo!)
+*.jks
+*.keystore
+keystore.properties
+
+# Personal medical backup archives (NEVER commit personal data!)
+*.medbak
