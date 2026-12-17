@@ -1656,6 +1656,7 @@ private fun AiResultConfirmSheet(
     val customIndicators = remember(initial.indicators) { initial.indicators.filter { !it.isStandard } }
     var includeStandardIndicators by remember { mutableStateOf(standardIndicators.isNotEmpty()) }
     var approvedCustomNames by remember(initial.indicators) { mutableStateOf(setOf<String>()) }
+    var splitMultiVisits by remember(initial.multiVisits) { mutableStateOf(initial.multiVisits.size >= 2) }
 
     val fieldShape = RoundedCornerShape(14.dp)
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -1787,6 +1788,46 @@ private fun AiResultConfirmSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (initial.multiVisits.size >= 2) {
+                Surface(
+                    color = c.primarySoft,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = splitMultiVisits, onCheckedChange = { splitMultiVisits = it })
+                            Text(
+                                text = "检测到 ${initial.multiVisits.size} 条独立记录，按各自日期拆分入库",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = c.primaryText
+                            )
+                        }
+                        if (splitMultiVisits) {
+                            initial.multiVisits.forEach { sub ->
+                                val line = buildList {
+                                    if (sub.visitDate.isNotBlank()) add(sub.visitDate)
+                                    if (sub.diagnosis.isNotBlank()) add(sub.diagnosis)
+                                    if (sub.medications.isNotBlank()) add(sub.medications)
+                                }.joinToString(" · ")
+                                Text(
+                                    text = "• $line",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             val g = initial.childGrowth
             if (g != null && (g.heightCm != null || g.weightKg != null || g.headCircCm != null)) {
                 Surface(
@@ -1916,7 +1957,8 @@ private fun AiResultConfirmSheet(
                                 medications = medications.trim(),
                                 summaryText = summaryText.trim(),
                                 attachmentTitle = attachmentTitle.trim(),
-                                indicators = finalIndicators
+                                indicators = finalIndicators,
+                                multiVisits = if (splitMultiVisits) initial.multiVisits else emptyList()
                             ),
                             includeGrowth,
                             finalIndicators.isNotEmpty()

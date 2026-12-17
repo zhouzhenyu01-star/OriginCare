@@ -20,6 +20,7 @@ import com.familymed.app.data.MedicalVisit
 import com.familymed.app.data.ReportAttachment
 import com.familymed.app.data.StandardIndicators
 import com.familymed.app.data.VisionRecord
+import com.familymed.app.data.VisitCategories
 import com.familymed.app.export.PdfExportMode
 import com.familymed.app.export.PdfReportExporter
 import com.familymed.app.ocr.OfflineOcrEngine
@@ -192,22 +193,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val visitDateMillis = parseDateOrNow(parsed.visitDate)
             val dischargeMillis = parsed.dischargeDate?.let { parseDateOrNull(it) }
 
-            val visitId = repo.addVisit(
-                MedicalVisit(
-                    memberId = memberId,
-                    category = parsed.category,
-                    visitDate = visitDateMillis,
-                    dischargeDate = dischargeMillis,
-                    hospital = parsed.hospital.ifBlank { "未注明医院" },
-                    department = parsed.department.trim(),
-                    doctorName = parsed.doctorName.trim(),
-                    diagnosis = parsed.diagnosis.trim(),
-                    medications = parsed.medications.trim(),
-                    summaryText = parsed.summaryText.trim(),
-                    cost = parsed.cost,
-                    notes = parsed.notes.trim()
+            val primaryVisitId: Long
+            val createdVisitCount: Int
+            if (parsed.multiVisits.size >= 2) {
+                val sortedSubs = parsed.multiVisits.sortedByDescending { parseDateOrNow(it.visitDate) }
+                val defaultHospital = parsed.hospital.ifBlank {
+                    if (parsed.category == VisitCategories.VACCINATION) "预防接种门诊" else "未注明医院"
+                }
+                var firstId = 0L
+                sortedSubs.forEachIndexed { idx, sub ->
+                    val subId = repo.addVisit(
+                        MedicalVisit(
+                            memberId = memberId,
+                            category = sub.category,
+                            visitDate = parseDateOrNow(sub.visitDate.ifBlank { parsed.visitDate }),
+                            hospital = sub.hospital.ifBlank { defaultHospital },
+                            department = parsed.department.trim(),
+                            doctorName = parsed.doctorName.trim(),
+                            diagnosis = sub.diagnosis.trim(),
+                            medications = sub.medications.trim(),
+                            summaryText = if (idx == 0) parsed.summaryText.trim() else "",
+                            notes = sub.notes.trim()
+                        )
+                    )
+                    if (idx == 0) firstId = subId
+                }
+                primaryVisitId = firstId
+                createdVisitCount = sortedSubs.size
+            } else {
+                primaryVisitId = repo.addVisit(
+                    MedicalVisit(
+                        memberId = memberId,
+                        category = parsed.category,
+                        visitDate = visitDateMillis,
+                        dischargeDate = dischargeMillis,
+                        hospital = parsed.hospital.ifBlank {
+                            if (parsed.category == VisitCategories.VACCINATION) "预防接种门诊" else "未注明医院"
+                        },
+                        department = parsed.department.trim(),
+                        doctorName = parsed.doctorName.trim(),
+                        diagnosis = parsed.diagnosis.trim(),
+                        medications = parsed.medications.trim(),
+                        summaryText = parsed.summaryText.trim(),
+                        cost = parsed.cost,
+                        notes = parsed.notes.trim()
+                    )
                 )
-            )
+                createdVisitCount = 1
+            }
+            val visitId = primaryVisitId
 
             val fileName = "ai_scan_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.jpg"
             val destFile = File(BackupManager.reportsDir(app), fileName)
@@ -269,10 +303,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (growthAdded > 0) add("1条儿保生长")
                 if (indCount > 0) add("${indCount}项检验指标")
             }.joinToString("、")
+            val visitLabel = if (createdVisitCount > 1) "${createdVisitCount}条独立记录" else "病历"
             _statusMessage.value = if (extra.isNotEmpty()) {
-                "AI 建档成功：已保存病历、原图及 $extra"
+                "AI 建档成功：已保存$visitLabel、原图及 $extra"
             } else {
-                "AI 建档成功：已保存病历及原图"
+                "AI 建档成功：已保存$visitLabel 及原图"
             }
         }
     }
@@ -342,22 +377,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val visitDateMillis = parseDateOrNow(parsed.visitDate)
             val dischargeMillis = parsed.dischargeDate?.let { parseDateOrNull(it) }
 
-            val visitId = repo.addVisit(
-                MedicalVisit(
-                    memberId = memberId,
-                    category = parsed.category,
-                    visitDate = visitDateMillis,
-                    dischargeDate = dischargeMillis,
-                    hospital = parsed.hospital.ifBlank { "未注明医院" },
-                    department = parsed.department.trim(),
-                    doctorName = parsed.doctorName.trim(),
-                    diagnosis = parsed.diagnosis.trim(),
-                    medications = parsed.medications.trim(),
-                    summaryText = parsed.summaryText.trim(),
-                    cost = parsed.cost,
-                    notes = parsed.notes.trim()
+            val primaryVisitId: Long
+            val createdVisitCount: Int
+            if (parsed.multiVisits.size >= 2) {
+                val sortedSubs = parsed.multiVisits.sortedByDescending { parseDateOrNow(it.visitDate) }
+                val defaultHospital = parsed.hospital.ifBlank {
+                    if (parsed.category == VisitCategories.VACCINATION) "预防接种门诊" else "未注明医院"
+                }
+                var firstId = 0L
+                sortedSubs.forEachIndexed { idx, sub ->
+                    val subId = repo.addVisit(
+                        MedicalVisit(
+                            memberId = memberId,
+                            category = sub.category,
+                            visitDate = parseDateOrNow(sub.visitDate.ifBlank { parsed.visitDate }),
+                            hospital = sub.hospital.ifBlank { defaultHospital },
+                            department = parsed.department.trim(),
+                            doctorName = parsed.doctorName.trim(),
+                            diagnosis = sub.diagnosis.trim(),
+                            medications = sub.medications.trim(),
+                            summaryText = if (idx == 0) parsed.summaryText.trim() else "",
+                            notes = sub.notes.trim()
+                        )
+                    )
+                    if (idx == 0) firstId = subId
+                }
+                primaryVisitId = firstId
+                createdVisitCount = sortedSubs.size
+            } else {
+                primaryVisitId = repo.addVisit(
+                    MedicalVisit(
+                        memberId = memberId,
+                        category = parsed.category,
+                        visitDate = visitDateMillis,
+                        dischargeDate = dischargeMillis,
+                        hospital = parsed.hospital.ifBlank {
+                            if (parsed.category == VisitCategories.VACCINATION) "预防接种门诊" else "未注明医院"
+                        },
+                        department = parsed.department.trim(),
+                        doctorName = parsed.doctorName.trim(),
+                        diagnosis = parsed.diagnosis.trim(),
+                        medications = parsed.medications.trim(),
+                        summaryText = parsed.summaryText.trim(),
+                        cost = parsed.cost,
+                        notes = parsed.notes.trim()
+                    )
                 )
-            )
+                createdVisitCount = 1
+            }
+            val visitId = primaryVisitId
 
             val fileName = "ai_pdf_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.pdf"
             val destFile = File(BackupManager.reportsDir(app), fileName)
@@ -425,10 +493,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (growthAdded > 0) add("1条儿保生长")
                 if (indCount > 0) add("${indCount}项检验指标")
             }.joinToString("、")
+            val visitLabel = if (createdVisitCount > 1) "${createdVisitCount}条独立记录" else "病历"
             _statusMessage.value = if (extra.isNotEmpty()) {
-                "PDF AI 建档成功：已保存原版 PDF、病历及 $extra"
+                "PDF AI 建档成功：已保存原版 PDF、$visitLabel 及 $extra"
             } else {
-                "PDF AI 建档成功：已保存原版 PDF 与病历"
+                "PDF AI 建档成功：已保存原版 PDF 与 $visitLabel"
             }
         }
     }

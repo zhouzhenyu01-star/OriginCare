@@ -38,7 +38,17 @@ data class AiParsedRecord(
     val attachmentTitle: String = "检查报告",
     val ocrText: String = "",
     val childGrowth: AiParsedGrowth? = null,
-    val indicators: List<AiParsedIndicator> = emptyList()
+    val indicators: List<AiParsedIndicator> = emptyList(),
+    val multiVisits: List<AiParsedSubVisit> = emptyList()
+)
+
+data class AiParsedSubVisit(
+    val visitDate: String = "",
+    val category: String = VisitCategories.VACCINATION,
+    val hospital: String = "",
+    val diagnosis: String = "",
+    val medications: String = "",
+    val notes: String = ""
 )
 
 data class AiParsedGrowth(
@@ -192,11 +202,22 @@ object AiVisionService {
                       "recordedDate": "YYYY-MM-DD",
                       "notes": ""
                     }
+                  ],
+                  "multiVisits": [
+                    {
+                      "visitDate": "YYYY-MM-DD",
+                      "category": "预防接种",
+                      "hospital": "接种机构（图中无则留空）",
+                      "diagnosis": "疫苗名称与剂次，如 脊灰灭活疫苗(Sabin株) 第1剂",
+                      "medications": "接种部位或方式，如 右上臂 / 口服",
+                      "notes": ""
+                    }
                   ]
                 }
                 注意：
                 1. 如果图片不是儿保单（没有身高/体重/头围生长数据），childGrowth 请设为 null。
-                2. indicators 必须优先按【固定标准指标表】填空，严禁自造同义词或省略括号！标准指标名清单如下：
+                2. 如果图片是包含多条不同日期记录的汇总清单（例如《接种记录》清单里有 5 针不同日期的疫苗），请务必把每一条记录分别拆开填入 multiVisits 数组中（每条写清各自的 visitDate、diagnosis 和 medications）；普通单次就诊/单张报告则将 multiVisits 设为 []。
+                3. indicators 必须优先按【固定标准指标表】填空，严禁自造同义词或省略括号！标准指标名清单如下：
                    ${StandardIndicators.promptCanonicalList()}
                    例如报告写"体重指数BMI"必须填"体重指数(BMI)"，写"血尿酸"必须填"尿酸(UA)"，写"丙氨酸氨基转移酶"必须填"谷丙转氨酶(ALT)"。仅当报告中存在不在上述清单内的重要异常指标时，才允许保留报告原名。最多提取15项核心指标。
                 3. 所有数字字段（cost, heightCm, weightKg, headCircCm, value, refLow, refHigh）必须是纯数字或 null，不能带单位字符串。
@@ -252,7 +273,11 @@ object AiVisionService {
                     ?: error("模型未返回有效文本内容")
 
                 val cleanJson = extractJsonObject(content)
-                parseAiRecordSafely(cleanJson, defaultCategory = VisitCategories.OUTPATIENT)
+                parseAiRecordSafely(
+                    rawJson = cleanJson,
+                    defaultCategory = VisitCategories.OUTPATIENT,
+                    extraContextText = ""
+                )
             }
         }
     }
@@ -306,10 +331,21 @@ object AiVisionService {
                       "recordedDate": "YYYY-MM-DD",
                       "notes": ""
                     }
+                  ],
+                  "multiVisits": [
+                    {
+                      "visitDate": "YYYY-MM-DD",
+                      "category": "预防接种",
+                      "hospital": "接种机构（无则留空）",
+                      "diagnosis": "疫苗名称与剂次",
+                      "medications": "接种部位或方式",
+                      "notes": ""
+                    }
                   ]
                 }
                 注意：
-                1. indicators 必须严格优先按【固定标准指标表】填空，严禁自造同义词或省略括号！标准指标名清单如下：
+                1. 如果是包含多条不同日期记录的清单 PDF（如多页《接种记录》清单），请将每一条独立记录拆开填入 multiVisits 数组；普通单次体检/住院 PDF 将 multiVisits 设为 []。
+                2. indicators 必须严格优先按【固定标准指标表】填空，严禁自造同义词或省略括号！标准指标名清单如下：
                    ${StandardIndicators.promptCanonicalList()}
                    例如报告写"体重指数BMI"必须填"体重指数(BMI)"，写"血尿酸"必须填"尿酸(UA)"，写"血清葡萄糖"必须填"空腹血糖(GLU)"。仅当报告中存在上述清单完全不包含的重要异常项时，才允许使用报告原名。重点提取异常项和核心常规指标（最多 20 项）。
                 2. 如果不是儿保单（没有婴幼儿身长/体重/头围），childGrowth 设为 null。
@@ -357,7 +393,11 @@ object AiVisionService {
                     ?: error("模型未返回有效文本内容")
 
                 val cleanJson = extractJsonObject(content)
-                val parsed = parseAiRecordSafely(cleanJson, defaultCategory = VisitCategories.ANNUAL_CHECKUP)
+                val parsed = parseAiRecordSafely(
+                    rawJson = cleanJson,
+                    defaultCategory = VisitCategories.ANNUAL_CHECKUP,
+                    extraContextText = "$fileNameHint\n$extractedText"
+                )
                 parsed.copy(
                     ocrText = extractedText,
                     attachmentTitle = parsed.attachmentTitle.ifBlank { fileNameHint.removeSuffix(".pdf") }
@@ -367,10 +407,71 @@ object AiVisionService {
     }
 
     /**
+     * Resolves visit category using synonym matching on the LLM's category field plus
+     * strong-signal keyword fallback on the document text so vaccination lists, discharge
+     * summaries, checkups, and pediatric records are never misclassified as generic outpatient.
+     */
+    private fun resolveCategory(
+        rawCat: String,
+        title: String,
+        diagnosis: String,
+        summary: String,
+        ocrText: String,
+        extraContextText: String,
+        defaultCategory: String
+    ): String {
+        val catLower = rawCat.trim().lowercase()
+        val mappedFromCat: String? = when {
+            rawCat in VisitCategories.ALL -> rawCat
+            catLower.contains("接种") || catLower.contains("疫苗") || catLower.contains("免疫") || catLower.contains("vaccin") ->
+                VisitCategories.VACCINATION
+            catLower.contains("儿保") || catLower.contains("儿童保健") || catLower.contains("生长发育") || catLower.contains("pediatric") ->
+                VisitCategories.CHILD_HEALTH
+            catLower.contains("住院") || catLower.contains("出院") || catLower.contains("nicu") || catLower.contains("inpatient") ->
+                VisitCategories.INPATIENT
+            catLower.contains("体检") || catLower.contains("checkup") ->
+                VisitCategories.ANNUAL_CHECKUP
+            catLower.contains("门诊") || catLower.contains("急诊") || catLower.contains("outpatient") ->
+                VisitCategories.OUTPATIENT
+            else -> null
+        }
+
+        val combined = "$title\n$diagnosis\n$summary\n$ocrText\n$extraContextText".lowercase()
+        val hasStrongVaccineSignal =
+            combined.contains("接种记录") || combined.contains("预防接种") ||
+                combined.contains("灭活疫苗") || combined.contains("减毒活疫苗") ||
+                combined.contains("乙肝疫苗") || combined.contains("卡介苗") ||
+                combined.contains("轮状病毒疫苗") || combined.contains("百白破") ||
+                combined.contains("麻腮风") || combined.contains("肺炎疫苗") ||
+                (combined.contains("疫苗") && (combined.contains("右上臂") || combined.contains("左上臂") || combined.contains("口服") || combined.contains("剂")))
+
+        if (hasStrongVaccineSignal) return VisitCategories.VACCINATION
+
+        if (mappedFromCat != null && mappedFromCat != VisitCategories.OUTPATIENT) {
+            return mappedFromCat
+        }
+
+        // Secondary strong-signal correction when model defaulted to Outpatient or returned unknown
+        return when {
+            combined.contains("出院小结") || combined.contains("出院记录") || combined.contains("出院诊断") || combined.contains("入院日期") ->
+                VisitCategories.INPATIENT
+            combined.contains("儿童保健") || combined.contains("常规儿保") || combined.contains("儿保门诊") ->
+                VisitCategories.CHILD_HEALTH
+            combined.contains("年度体检") || combined.contains("体检报告") || combined.contains("总检结论") ->
+                VisitCategories.ANNUAL_CHECKUP
+            else -> mappedFromCat ?: defaultCategory
+        }
+    }
+
+    /**
      * Null-safe JSON parser for AiParsedRecord so LLM outputs containing JSON null,
      * missing keys, or stringified numbers can never crash Kotlin non-null fields.
      */
-    private fun parseAiRecordSafely(rawJson: String, defaultCategory: String): AiParsedRecord {
+    private fun parseAiRecordSafely(
+        rawJson: String,
+        defaultCategory: String,
+        extraContextText: String = ""
+    ): AiParsedRecord {
         val obj = JsonParser.parseString(rawJson).asJsonObject
 
         fun JsonObject.str(key: String, fallback: String = ""): String {
@@ -392,7 +493,19 @@ object AiVisionService {
         }
 
         val rawCat = obj.str("category", defaultCategory)
-        val validCat = if (rawCat in VisitCategories.ALL) rawCat else defaultCategory
+        val diagnosis = obj.str("diagnosis")
+        val summaryText = obj.str("summaryText")
+        val attachmentTitle = obj.str("attachmentTitle", "检查报告").ifBlank { "检查报告" }
+        val ocrText = obj.str("ocrText")
+        val validCat = resolveCategory(
+            rawCat = rawCat,
+            title = attachmentTitle,
+            diagnosis = diagnosis,
+            summary = summaryText,
+            ocrText = ocrText,
+            extraContextText = extraContextText,
+            defaultCategory = defaultCategory
+        )
 
         val growthEl = obj.get("childGrowth")
         val childGrowth = if (growthEl != null && growthEl.isJsonObject) {
@@ -435,6 +548,35 @@ object AiVisionService {
             }
         } else emptyList()
 
+        val multiEl = obj.get("multiVisits")
+        val multiVisits = if (multiEl != null && multiEl.isJsonArray) {
+            multiEl.asJsonArray.mapNotNull { item ->
+                if (!item.isJsonObject) return@mapNotNull null
+                val mObj = item.asJsonObject
+                val mDiag = mObj.str("diagnosis")
+                val mDate = mObj.str("visitDate")
+                if (mDiag.isBlank() && mDate.isBlank()) return@mapNotNull null
+                val mRawCat = mObj.str("category", validCat)
+                val mCat = resolveCategory(
+                    rawCat = mRawCat,
+                    title = attachmentTitle,
+                    diagnosis = mDiag,
+                    summary = mObj.str("notes"),
+                    ocrText = "",
+                    extraContextText = extraContextText,
+                    defaultCategory = validCat
+                )
+                AiParsedSubVisit(
+                    visitDate = mDate,
+                    category = mCat,
+                    hospital = mObj.str("hospital").ifBlank { obj.str("hospital") },
+                    diagnosis = mDiag,
+                    medications = mObj.str("medications"),
+                    notes = mObj.str("notes")
+                )
+            }
+        } else emptyList()
+
         return AiParsedRecord(
             category = validCat,
             visitDate = obj.str("visitDate"),
@@ -442,15 +584,16 @@ object AiVisionService {
             hospital = obj.str("hospital"),
             department = obj.str("department"),
             doctorName = obj.str("doctorName"),
-            diagnosis = obj.str("diagnosis"),
+            diagnosis = diagnosis,
             medications = obj.str("medications"),
-            summaryText = obj.str("summaryText"),
+            summaryText = summaryText,
             cost = obj.dblOrNull("cost") ?: 0.0,
             notes = obj.str("notes"),
-            attachmentTitle = obj.str("attachmentTitle", "检查报告").ifBlank { "检查报告" },
-            ocrText = obj.str("ocrText"),
+            attachmentTitle = attachmentTitle,
+            ocrText = ocrText,
             childGrowth = childGrowth,
-            indicators = indicators
+            indicators = indicators,
+            multiVisits = multiVisits
         )
     }
 

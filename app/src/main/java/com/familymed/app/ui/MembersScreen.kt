@@ -257,9 +257,12 @@ fun MembersScreen(
                                             backgroundColor = c.subtleSurface,
                                             contentColor = c.textSecondary
                                         )
-                                        if (member.bloodType != "未知") {
+                                        val bloodLabel = if (member.bloodType != "未知") {
+                                            if (member.bloodType.contains("型")) member.bloodType else "${member.bloodType}型"
+                                        } else ""
+                                        if (bloodLabel.isNotEmpty() && bloodLabel.length <= 4) {
                                             ApplePillBadge(
-                                                text = if (member.bloodType.contains("型")) member.bloodType else "${member.bloodType}型",
+                                                text = bloodLabel,
                                                 backgroundColor = c.primarySoft,
                                                 contentColor = c.primaryText
                                             )
@@ -268,6 +271,9 @@ fun MembersScreen(
                                     val meta = buildList {
                                         if (member.gender != "未知") add(member.gender)
                                         ageLabel?.let { add(it) }
+                                        if (member.bloodType != "未知" && member.bloodType.length > 4) {
+                                            add(member.bloodType)
+                                        }
                                         member.birthDate?.let { add("生日 ${formatDate(it)}") }
                                             ?: member.birthYear?.let { add("${it}年生") }
                                     }.joinToString(" · ")
